@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102a43">
+  <title>Путь пирата — битва с боссами</title>
+  <style>
+    :root { color-scheme: dark; --ink: #f5f2e9; --muted: #b8c4ce; --gold: #ffd166; --panel: #173b57; --blue: #0e263b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; color: var(--ink); font: 16px/1.5 system-ui, sans-serif; background: radial-gradient(ellipse at top, #245675, #102a43 65%); }
+    main { width: min(720px, 100%); margin: auto; padding: 28px 18px 40px; }
+    h1 { margin: 0; color: var(--gold); font-size: clamp(2rem, 7vw, 3.2rem); text-align: center; }
+    .subtitle { margin: 4px 0 22px; color: var(--muted); text-align: center; }
+    .panel { margin: 14px 0; padding: 18px; border: 1px solid #ffffff22; border-radius: 16px; background: #173b57dd; box-shadow: 0 12px 30px #06152255; }
+    .stats, .boss-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .stat { font-weight: 700; }
+    .boss-heading h2 { margin: 0; }
+    .bar { height: 13px; margin-top: 8px; overflow: hidden; border-radius: 20px; background: #091b2b; }
+    .fill { width: 100%; height: 100%; background: linear-gradient(90deg, #ef476f, #ff8c61); transition: width .25s; }
+    .player-fill { background: linear-gradient(90deg, #06d6a0, #8be28b); }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    button { min-height: 46px; padding: 10px 16px; border: 0; border-radius: 10px; color: #102a43; background: var(--gold); font: inherit; font-weight: 800; cursor: pointer; }
+    button:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+    button:disabled { cursor: not-allowed; opacity: .5; }
+    button.secondary { color: var(--ink); background: #36617d; }
+    button.danger { color: white; background: #c44536; }
+    .log { min-height: 70px; max-height: 180px; overflow-y: auto; margin: 0; padding-left: 22px; color: var(--muted); }
+    .log li { padding: 2px 0; }
+    .shop { display: none; }
+    .shop.open { display: block; }
+    .item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #ffffff20; }
+    .item:last-child { border: 0; }
+    .item p { margin: 2px 0 0; color: var(--muted); font-size: .9rem; }
+    .result { display: none; text-align: center; }
+    .result.show { display: block; }
+    .result h2 { color: var(--gold); }
+    .hint { color: var(--muted); font-size: .9rem; }
+    @media (max-width: 440px) { .panel { padding: 15px; } button { flex: 1; } .item button { flex: 0 0 auto; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Путь пирата</h1>
+    <p class="subtitle">Сразись с боссами и стань королём пиратов!</p>
+
+    <section class="panel stats" aria-label="Показатели игрока">
+      <span class="stat">❤️ HP: <span id="hp">100</span>/<span id="max-hp">100</span></span>
+      <span class="stat">🪙 Монеты: <span id="money">30</span></span>
+      <span class="stat">🔥 Сила: <span id="fruit">Обычный удар</span></span>
+    </section>
+
+    <section class="panel" id="battle-panel">
+      <div class="boss-heading"><h2 id="boss-name">Босс</h2><strong><span id="boss-hp">60</span> HP</strong></div>
+      <div class="bar" aria-label="Здоровье босса"><div class="fill" id="boss-bar"></div></div>
+      <p id="battle-status">Твой ход! Выбери действие.</p>
+      <div class="actions">
+        <button id="attack">⚔️ Атаковать</button>
+        <button id="shop-toggle" class="secondary">🛒 Магазин</button>
+      </div>
+    </section>
+
+    <section class="panel shop" id="shop" aria-label="Магазин">
+      <h2>Магазин</h2>
+      <div class="item"><div><strong>Огненный плод — 25 монет</strong><p>Увеличивает урон атаки до 25.</p></div><button id="buy-fruit">Купить</button></div>
+      <div class="item"><div><strong>Плод лечения — 20 монет</strong><p>Восстанавливает до 30 HP.</p></div><button id="buy-heal">Купить</button></div>
+      <p class="hint">Покупки не занимают ход в бою.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Журнал боя</h2>
+      <ol class="log" id="log" aria-live="polite"><li>Ты обычный человек в мире Ван Пис. Вперёд!</li></ol>
+    </section>
+
+    <section class="panel result" id="result" aria-live="polite">
+      <h2 id="result-title"></h2>
+      <p id="result-text"></p>
+      <button id="restart">Играть снова</button>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const MAX_HP = 100;
+      const bosses = [
+        { name: 'Багги', hp: 60, damage: 10, reward: 25 },
+        { name: 'Крокодайл', hp: 110, damage: 18, reward: 50 },
+      ];
+      let hp, money, fruit, attackPower, bossIndex, bossHp, finished;
+      const $ = (id) => document.getElementById(id);
+      const log = (message) => {
+        const entry = document.createElement('li');
+        entry.textContent = message;
+        $('log').prepend(entry);
+      };
+      function update() {
+        $('hp').textContent = hp;
+        $('money').textContent = money;
+        $('fruit').textContent = fruit;
+        const boss = bosses[bossIndex];
+        $('boss-name').textContent = boss ? `Бой против ${boss.name}` : 'Бой окончен';
+        $('boss-hp').textContent = Math.max(0, bossHp);
+        $('boss-bar').style.width = `${boss ? Math.max(0, bossHp / boss.hp * 100) : 0}%`;
+        $('player-fill')?.style.setProperty('width', `${hp}%`);
+        $('attack').disabled = finished;
+        $('buy-fruit').disabled = finished || money < 25;
+        $('buy-heal').disabled = finished || money < 20 || hp >= MAX_HP;
+      }
+      function finish(won) {
+        finished = true;
+        $('shop').classList.remove('open');
+        $('result').classList.add('show');
+        $('result-title').textContent = won ? '🏴‍☠️ Ты стал королём пиратов!' : '💥 Ты проиграл!';
+        $('result-text').textContent = won ? 'Ты победил всех боссов. Великое приключение завершено!' : 'Боссы оказались сильнее. Попробуй ещё раз!';
+        $('battle-status').textContent = won ? 'Все боссы повержены!' : 'Здоровье закончилось.';
+        update();
+      }
+      function nextBoss() {
+        bossIndex += 1;
+        if (bossIndex >= bosses.length) return finish(true);
+        bossHp = bosses[bossIndex].hp;
+        $('battle-status').textContent = 'Новый противник! Твой ход.';
+        log(`На пути появился ${bosses[bossIndex].name}!`);
+        update();
+      }
+      $('attack').addEventListener('click', () => {
+        if (finished) return;
+        const boss = bosses[bossIndex];
+        bossHp -= attackPower;
+        log(`Ты атаковал (${fruit}) и нанёс ${attackPower} урона.`);
+        if (bossHp <= 0) {
+          money += boss.reward;
+          log(`${boss.name} повержен! Награда: ${boss.reward} монет.`);
+          update();
+          nextBoss();
+          return;
+        }
+        const hit = Math.floor(Math.random() * 9) + Math.max(1, boss.damage - 4);
+        hp = Math.max(0, hp - hit);
+        log(`${boss.name} ударил тебя на ${hit} урона.`);
+        update();
+        if (hp <= 0) finish(false);
+      });
+      $('shop-toggle').addEventListener('click', () => $('shop').classList.toggle('open'));
+      $('buy-fruit').addEventListener('click', () => {
+        if (finished || money < 25) return;
+        money -= 25;
+        fruit = 'Огненный плод';
+        attackPower = 25;
+        log('Ты купил Огненный плод. Теперь атака наносит 25 урона!');
+        update();
+      });
+      $('buy-heal').addEventListener('click', () => {
+        if (finished || money < 20 || hp >= MAX_HP) return;
+        const healed = Math.min(30, MAX_HP - hp);
+        hp += healed;
+        money -= 20;
+        log(`Ты восстановил ${healed} HP.`);
+        update();
+      });
+      $('restart').addEventListener('click', () => location.reload());
+      hp = MAX_HP; money = 30; fruit = 'Обычный удар'; attackPower = 12;
+      bossIndex = 0; bossHp = bosses[0].hp; finished = false;
+      update();
+    })();
+  </script>
+</body>
+</html>
